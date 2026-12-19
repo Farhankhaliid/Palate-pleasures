@@ -1,0 +1,219 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasRole(role) {
+      return isSignedIn() && (
+        request.auth.token.role == role ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role)
+      );
+    }
+
+    function isAdmin() {
+      return hasRole('admin');
+    }
+
+    function isStaffOrAdmin() {
+      return isAdmin() || hasRole('manager') || hasRole('staff');
+    }
+
+    // Users & Profiles
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isStaffOrAdmin();
+      allow create: if isOwner(userId) &&
+        request.resource.data.role == 'customer' &&
+        request.resource.data.uid == userId;
+      allow update: if (isOwner(userId) &&
+        request.resource.data.role == resource.data.role) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /addresses/{addressId} {
+      allow read, write: if isSignedIn() &&
+        (resource == null ? request.resource.data.userId == request.auth.uid : resource.data.userId == request.auth.uid);
+      allow read: if isStaffOrAdmin();
+    }
+
+    match /wishlists/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /carts/{cartId} {
+      allow read, write: if isOwner(cartId) ||
+        (cartId.matches('guest_.*') && request.resource.data.keys().hasAll(['items']));
+    }
+
+    // Public Catalog Collections
+    match /categories/{categoryId} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /collections/{collectionId} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /flavours/{flavourId} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /products/{productId} {
+      allow read: if resource.data.isPublished == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /productVariants/{variantId} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /boxConfigurations/{configId} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /bundles/{bundleId} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Orders & Payments: strictly server-created / admin-managed
+    match /orders/{orderId} {
+      allow read: if isStaffOrAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false; // Exclusively via Cloud Functions
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isStaffOrAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false; // Exclusively via Cloud Functions
+    }
+
+    match /shipments/{shipmentId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Coupons & Promotions
+    match /coupons/{couponCode} {
+      allow read: if isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /promotions/{promoId} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Reviews
+    match /reviews/{reviewId} {
+      allow read: if resource.data.isApproved == true || isStaffOrAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5 &&
+        request.resource.data.isApproved == false;
+      allow update, delete: if isStaffOrAdmin();
+    }
+
+    // Public CMS Collections
+    match /testimonials/{id} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /banners/{id} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /homepageSections/{id} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /pages/{slug} {
+      allow read: if resource.data.isPublished == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /faqs/{id} {
+      allow read: if resource.data.isActive == true || isStaffOrAdmin();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /businessSettings/{docId} {
+      allow read: if docId == 'main' || isStaffOrAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Enquiries (Public create with restricted initial status; Staff/Admin manage)
+    match /corporateEnquiries/{enquiryId} {
+      allow create: if request.resource.data.status == 'new';
+      allow read, update, delete: if isStaffOrAdmin();
+    }
+
+    match /weddingEnquiries/{enquiryId} {
+      allow create: if request.resource.data.status == 'new';
+      allow read, update, delete: if isStaffOrAdmin();
+    }
+
+    // Admin / Operations Collections
+    match /inventory/{id} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /inventoryTransactions/{id} {
+      allow read, write: if isStaffOrAdmin();
+    }
+
+    match /productionBatches/{id} {
+      allow read, write: if isStaffOrAdmin();
+    }
+
+    match /ingredients/{id} {
+      allow read, write: if isStaffOrAdmin();
+    }
+
+    match /expenses/{id} {
+      allow read, write: if isStaffOrAdmin();
+    }
+
+    match /roles/{id} {
+      allow read: if isStaffOrAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /staff/{id} {
+      allow read: if isStaffOrAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read: if isStaffOrAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+      allow create, delete: if isStaffOrAdmin();
+    }
+
+    match /auditLogs/{id} {
+      allow read: if isAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+  }
+}

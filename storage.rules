@@ -1,0 +1,44 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isStaffOrAdmin() {
+      return isSignedIn() && (
+        request.auth.token.role == 'admin' ||
+        request.auth.token.role == 'manager' ||
+        request.auth.token.role == 'staff'
+      );
+    }
+
+    function isValidImage() {
+      return request.resource.size < 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    function isValidReceipt() {
+      return request.resource.size < 5 * 1024 * 1024 &&
+        (request.resource.contentType.matches('image/.*') ||
+         request.resource.contentType == 'application/pdf');
+    }
+
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin() && isValidImage();
+    }
+
+    match /enquiries/corporate/{enquiryId}/{fileName} {
+      allow read: if isStaffOrAdmin();
+      allow create: if isValidImage();
+      allow delete: if isStaffOrAdmin();
+    }
+
+    match /receipts/{orderId}/{fileName} {
+      allow read: if isStaffOrAdmin() || isSignedIn();
+      allow create: if isValidReceipt();
+      allow delete: if isStaffOrAdmin();
+    }
+  }
+}
